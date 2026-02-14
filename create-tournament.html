@@ -70,6 +70,16 @@
             
             <label for="manOfMatch">Man of the Match</label>
             <input type="number" id="manOfMatch" step="0.01" min="0" placeholder="Prize amount">
+
+            <label for="payment">Payment Method</label>
+            <select id="payment">
+              <option value="eSewa">eSewa</option>
+              <option value="Khalti">Khalti</option>
+              <option value="credit">Credit Card</option>
+            </select>
+            
+            <label for="paymentQr">Payment QR Code</label>
+            <input type="file" id="paymentQr" accept="image/*" placeholder="payment QR code">
           </div>
         </div>
         
@@ -331,26 +341,25 @@
         return;
       }
 
-      const formData = {
-        name: document.getElementById('tournamentName').value.trim(),
-        game: document.getElementById('game').value.trim(),
-        dateTime: document.getElementById('dateTime').value,
-        maxParticipants: parseInt(document.getElementById('maxParticipants').value),
-        entryFee: parseFloat(document.getElementById('entryFee').value) || 0,
-        description: document.getElementById('description').value.trim(),
-        firstPlace: parseFloat(document.getElementById('firstPlace').value) || 0,
-        secondPlace: parseFloat(document.getElementById('secondPlace').value) || 0,
-        thirdPlace: parseFloat(document.getElementById('thirdPlace').value) || 0,
-        manOfMatch: parseFloat(document.getElementById('manOfMatch').value) || 0
-      };
+      const name = document.getElementById('tournamentName').value.trim();
+      const game = document.getElementById('game').value.trim();
+      const dateTime = document.getElementById('dateTime').value;
+      const maxParticipants = parseInt(document.getElementById('maxParticipants').value);
+      const entryFee = parseFloat(document.getElementById('entryFee').value) || 0;
+      const description = document.getElementById('description').value.trim();
+      const firstPlace = parseFloat(document.getElementById('firstPlace').value) || 0;
+      const secondPlace = parseFloat(document.getElementById('secondPlace').value) || 0;
+      const thirdPlace = parseFloat(document.getElementById('thirdPlace').value) || 0;
+      const manOfMatch = parseFloat(document.getElementById('manOfMatch').value) || 0;
+      const qrFile = document.getElementById('paymentQr').files[0];
 
-      if (!formData.name || !formData.game || !formData.dateTime || !formData.maxParticipants) {
+      if (!name || !game || !dateTime || !maxParticipants) {
         showError('Please fill in all required fields');
         return;
       }
 
       // Validate date is in the future
-      const tournamentDate = new Date(formData.dateTime);
+      const tournamentDate = new Date(dateTime);
       if (tournamentDate <= new Date()) {
         showError('Tournament date must be in the future');
         return;
@@ -362,13 +371,28 @@
         submitBtn.disabled = true;
         submitBtn.textContent = 'Creating...';
 
+        // Create FormData to support file upload
+        const formDataRequest = new FormData();
+        formDataRequest.append('name', name);
+        formDataRequest.append('game', game);
+        formDataRequest.append('dateTime', dateTime);
+        formDataRequest.append('maxParticipants', maxParticipants);
+        formDataRequest.append('entryFee', entryFee);
+        formDataRequest.append('description', description);
+        formDataRequest.append('firstPlace', firstPlace);
+        formDataRequest.append('secondPlace', secondPlace);
+        formDataRequest.append('thirdPlace', thirdPlace);
+        formDataRequest.append('manOfMatch', manOfMatch);
+        if (qrFile) {
+          formDataRequest.append('qr', qrFile);
+        }
+
         const response = await fetch(`${API_URL}/tournaments`, {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json',
             'Authorization': `Bearer ${token}`
           },
-          body: JSON.stringify(formData)
+          body: formDataRequest
         });
 
         const data = await response.json();
@@ -379,7 +403,9 @@
             window.location.href = 'dashboard.html';
           }, 2000);
         } else {
-          showError(data.error || 'Failed to create tournament');
+          const errorMsg = data.message ? `${data.error}: ${data.message}` : (data.error || 'Failed to create tournament');
+          console.error('Tournament creation error:', data);
+          showError(errorMsg);
         }
       } catch (error) {
         console.error('Create tournament error:', error);

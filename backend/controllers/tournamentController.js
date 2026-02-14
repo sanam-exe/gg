@@ -7,7 +7,14 @@ exports.create = async (req, res) => {
 
     // Validation
     if (!name || !game || !dateTime || !maxParticipants) {
-      return res.status(400).json({ error: 'Required fields missing' });
+      // Delete uploaded file if validation fails
+      if (req.file) {
+        const fs = require('fs');
+        fs.unlink(req.file.path, (err) => {
+          if (err) console.error('Error deleting file:', err);
+        });
+      }
+      return res.status(400).json({ error: 'Required fields missing: name, game, dateTime, maxParticipants' });
     }
 
     const tournamentData = {
@@ -15,14 +22,17 @@ exports.create = async (req, res) => {
       game,
       dateTime,
       maxParticipants,
-      entryFee,
+      entryFee: parseFloat(entryFee) || 0,
       description: description || '',
-      firstPlace: firstPlace || 0,
-      secondPlace: secondPlace || 0,
-      thirdPlace: thirdPlace || 0,
-      manOfMatch: manOfMatch || 0,
+      firstPlace: parseFloat(firstPlace) || 0,
+      secondPlace: parseFloat(secondPlace) || 0,
+      thirdPlace: parseFloat(thirdPlace) || 0,
+      manOfMatch: parseFloat(manOfMatch) || 0,
+      qrPhoto: req.file ? req.file.filename : null,
       createdBy: req.user.userId
     };
+
+    console.log('Creating tournament with data:', tournamentData);
 
     const result = await Tournament.create(tournamentData);
 
@@ -32,6 +42,13 @@ exports.create = async (req, res) => {
     });
   } catch (error) {
     console.error('Create tournament error:', error);
+    // Delete uploaded file if error occurs
+    if (req.file) {
+      const fs = require('fs');
+      fs.unlink(req.file.path, (err) => {
+        if (err) console.error('Error deleting file:', err);
+      });
+    }
     res.status(500).json({ error: 'Failed to create tournament', message: error.message });
   }
 };
@@ -91,8 +108,19 @@ exports.update = async (req, res) => {
       firstPlace: firstPlace !== undefined ? firstPlace : tournament.first_place,
       secondPlace: secondPlace !== undefined ? secondPlace : tournament.second_place,
       thirdPlace: thirdPlace !== undefined ? thirdPlace : tournament.third_place,
-      manOfMatch: manOfMatch !== undefined ? manOfMatch : tournament.man_of_match
+      manOfMatch: manOfMatch !== undefined ? manOfMatch : tournament.man_of_match,
+      qrPhoto: req.file ? req.file.filename : tournament.qr_photo
     };
+
+    // Delete old QR file if new one is uploaded
+    if (req.file && tournament.qr_photo) {
+      const fs = require('fs');
+      const path = require('path');
+      const oldFilePath = path.join(__dirname, '../uploads', tournament.qr_photo);
+      fs.unlink(oldFilePath, (err) => {
+        if (err) console.error('Error deleting old QR file:', err);
+      });
+    }
 
     await Tournament.update(id, tournamentData);
 
@@ -178,5 +206,47 @@ exports.join = async (req, res) => {
     }
     
     res.status(500).json({ error: 'Failed to join tournament', message: error.message });
+  }
+};
+
+// Register team with form details
+exports.registerTeam = async (req, res) => {
+  try {
+    const { tournamentId, teamName, players, payment, agreedTerms } = req.body;
+    const userId = req.user.userId;
+
+    // Validation
+    if (!tournamentId || !teamName || !players || !payment) {
+      return res.status(400).json({ error: 'Missing required fields' });
+    }
+
+    // Check if tournament exists
+    const tournament = await Tournament.getById(tournamentId);
+    if (!tournament) {
+      return res.status(404).json({ error: 'Tournament not found' });
+    }
+
+    // Add participant with team registration data
+    const result = await Tournament.addParticipantWithTeam(tournamentId, userId, {
+      teamName,
+      players,
+      payment,
+      agreedTerms
+    });
+
+    res.status(201).json({
+      message: 'Team registered successfully!',
+      tournamentName: tournament.name,
+      teamName: teamName
+    });
+  } catch (error) {
+    console.error('Team registration error:', error);
+    
+    // Handle duplicate entry error
+    if (error.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({ error: 'You have already registered for this tournament' });
+    }
+    
+    res.status(500).json({ error: 'Failed to register team', message: error.message });
   }
 };

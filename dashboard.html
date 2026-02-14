@@ -230,6 +230,9 @@
               
               <label>Description</label>
               <textarea id="description" placeholder="Tournament description (optional)"></textarea>
+
+              <label>Payment QR Code</label>
+              <input type="file" id="qr" accept="image/*" placeholder="payment QR">
             </div>
             
             <div class="form-section">
@@ -246,6 +249,8 @@
               
               <label>Man of the Match</label>
               <input type="number" id="manOfMatch" step="0.01" min="0" placeholder="Prize amount">
+
+
             </div>
           </div>
           
@@ -512,7 +517,7 @@
       currentTournamentId = null;
     }
 
-    async function joinTournament() {
+    function joinTournament() {
       if (!currentTournamentId) {
         alert('No tournament selected');
         return;
@@ -524,49 +529,9 @@
         return;
       }
 
-      try {
-        const joinBtn = document.getElementById('joinTournamentBtn');
-        const originalText = joinBtn.textContent;
-        joinBtn.textContent = 'Joining...';
-        joinBtn.disabled = true;
-
-        // Get current tournament data to check if user created it
-        const tournament = allTournaments.find(t => t.id === currentTournamentId);
-        const userData = JSON.parse(localStorage.getItem('user') || '{}');
-
-        if (tournament && tournament.created_by === userData.id) {
-          // User created this tournament - navigate to manage page
-          window.location.href = `tournament-manage.html?id=${currentTournamentId}`;
-          return;
-        }
-
-        // User didn't create tournament - join it
-        const response = await fetch(`${API_URL}/tournaments/${currentTournamentId}/join`, {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json'
-          }
-        });
-
-        const data = await response.json();
-
-        if (response.ok) {
-          alert('✅ Successfully joined tournament!');
-          closeModal();
-          // Navigate to tournament details page
-          window.location.href = `tournament-details.html?id=${currentTournamentId}`;
-        } else {
-          alert(`❌ Failed to join tournament: ${data.message || 'Unknown error'}`);
-        }
-      } catch (error) {
-        console.error('Join tournament error:', error);
-        alert('❌ Error joining tournament. Please check your connection and try again.');
-      } finally {
-        const joinBtn = document.getElementById('joinTournamentBtn');
-        joinBtn.textContent = 'JOIN TOURNAMENT';
-        joinBtn.disabled = false;
-      }
+      // Navigate to form page
+      closeModal();
+      window.location.href = `form.html?id=${currentTournamentId}`;
     }
 
     function closeProfileModal() {
@@ -666,6 +631,8 @@
       const createModal = document.getElementById('createTournamentModal');
       const profileModal = document.getElementById('profileModal');
       const editProfileModal = document.getElementById('editProfileModal');
+      const privacyModal = document.getElementById('privacyModal');
+      const termsModal = document.getElementById('termsModal');
       
       if (event.target === modal) {
         closeModal();
@@ -678,6 +645,12 @@
       }
       if (event.target === editProfileModal) {
         closeEditProfileModal();
+      }
+      if (event.target === privacyModal) {
+        closePrivacyModal();
+      }
+      if (event.target === termsModal) {
+        closeTermsModal();
       }
     }
 
@@ -730,26 +703,25 @@
         return;
       }
 
-      const formData = {
-        name: document.getElementById('tournamentName').value.trim(),
-        game: document.getElementById('game').value.trim(),
-        dateTime: document.getElementById('dateTime').value,
-        maxParticipants: parseInt(document.getElementById('maxParticipants').value),
-        entryFee: parseFloat(document.getElementById('entryFee').value) || 0,
-        description: document.getElementById('description').value.trim(),
-        firstPlace: parseFloat(document.getElementById('firstPlace').value) || 0,
-        secondPlace: parseFloat(document.getElementById('secondPlace').value) || 0,
-        thirdPlace: parseFloat(document.getElementById('thirdPlace').value) || 0,
-        manOfMatch: parseFloat(document.getElementById('manOfMatch').value) || 0
-      };
+      const name = document.getElementById('tournamentName').value.trim();
+      const game = document.getElementById('game').value.trim();
+      const dateTime = document.getElementById('dateTime').value;
+      const maxParticipants = parseInt(document.getElementById('maxParticipants').value);
+      const entryFee = parseFloat(document.getElementById('entryFee').value) || 0;
+      const description = document.getElementById('description').value.trim();
+      const firstPlace = parseFloat(document.getElementById('firstPlace').value) || 0;
+      const secondPlace = parseFloat(document.getElementById('secondPlace').value) || 0;
+      const thirdPlace = parseFloat(document.getElementById('thirdPlace').value) || 0;
+      const manOfMatch = parseFloat(document.getElementById('manOfMatch').value) || 0;
+      const qrFile = document.getElementById('qr').files[0];
 
-      if (!formData.name || !formData.game || !formData.dateTime || !formData.maxParticipants) {
+      if (!name || !game || !dateTime || !maxParticipants) {
         showError('Please fill in all required fields');
         return;
       }
 
       // Validate date is in the future
-      const tournamentDate = new Date(formData.dateTime);
+      const tournamentDate = new Date(dateTime);
       if (tournamentDate <= new Date()) {
         showError('Tournament date must be in the future');
         return;
@@ -761,13 +733,28 @@
         submitBtn.disabled = true;
         submitBtn.textContent = 'Creating...';
 
+        // Create FormData to support file upload
+        const formDataRequest = new FormData();
+        formDataRequest.append('name', name);
+        formDataRequest.append('game', game);
+        formDataRequest.append('dateTime', dateTime);
+        formDataRequest.append('maxParticipants', maxParticipants);
+        formDataRequest.append('entryFee', entryFee);
+        formDataRequest.append('description', description);
+        formDataRequest.append('firstPlace', firstPlace);
+        formDataRequest.append('secondPlace', secondPlace);
+        formDataRequest.append('thirdPlace', thirdPlace);
+        formDataRequest.append('manOfMatch', manOfMatch);
+        if (qrFile) {
+          formDataRequest.append('qr', qrFile);
+        }
+
         const response = await fetch(`${API_URL}/tournaments`, {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json',
             'Authorization': `Bearer ${token}`
           },
-          body: JSON.stringify(formData)
+          body: formDataRequest
         });
 
         const data = await response.json();
@@ -779,7 +766,9 @@
             loadTournaments(); // Refresh tournament list
           }, 2000);
         } else {
-          showError(data.error || 'Failed to create tournament');
+          const errorMsg = data.message ? `${data.error}: ${data.message}` : (data.error || 'Failed to create tournament');
+          console.error('Tournament creation error:', data);
+          showError(errorMsg);
         }
       } catch (error) {
         console.error('Create tournament error:', error);
@@ -938,18 +927,7 @@
       document.getElementById('termsModal').style.display = 'none';
     }
 
-    // Close policy modals when clicking outside
-    window.onclick = function(event) {
-      const privacyModal = document.getElementById('privacyModal');
-      const termsModal = document.getElementById('termsModal');
-      
-      if (event.target === privacyModal) {
-        closePrivacyModal();
-      }
-      if (event.target === termsModal) {
-        closeTermsModal();
-      }
-    }
+
     
   </script>
 
